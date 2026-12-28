@@ -10,7 +10,7 @@ import { toDataUrl } from './files.js';
 export const COLORS = ['#8c5bed', '#ee5f42', '#0c9c83', '#2f7fe0', '#d2376b', '#b97a00'];
 const FOLDER_ICONS = ['folder', 'heart', 'brain', 'dna', 'micro', 'flask', 'atom', 'book', 'lang', 'globe', 'scale', 'calc'];
 const GUESS = [[/физиол|кардио|терап|сердц|kardio|fiziol/i, 'heart'], [/анатом|невро|псих|anatom/i, 'brain'], [/биохим|генет|biokim/i, 'dna'], [/гист|микроб|биолог|biolog/i, 'micro'], [/хим|фарм|kimyo/i, 'flask'], [/физик|fizika/i, 'atom'], [/англ|язык|рус|til/i, 'lang'], [/географ|истор|tarix/i, 'globe'], [/прав|huquq/i, 'scale'], [/матем|алгебр|matem/i, 'calc']];
-const guess = (name) => GUESS.find(([re]) => re.test(name))?.[1] ?? 'folder';
+export const guess = (name) => GUESS.find(([re]) => re.test(name))?.[1] ?? 'folder';
 export const folderBadge = (f) => badge(f.icon ?? 'folder', COLORS[f.color ?? 0] ?? COLORS[0]);
 
 export function folderSelect(value, { exclude = [], onchange } = {}) {

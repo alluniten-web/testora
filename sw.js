@@ -1,10 +1,10 @@
 // Кэш для работы без интернета. При каждом изменении файлов увеличь VERSION.
-const VERSION = 'testora-2';
+const VERSION = 'testora-3';
 // Чтение PDF и фото весит много, поэтому попадает в кэш при первом использовании.
 const HEAVY = 'testora-vendor-1';
 const FILES = ['./', 'index.html', 'styles.css', 'fonts.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['cyrillic', 'cyrillic-ext', 'latin', 'latin-ext'].map((s) => `fonts/manrope-${s}-wght-normal.woff2`),
-  ...['app', 'calculator', 'dialogs', 'docx', 'files', 'icons', 'import', 'library', 'mascot', 'model', 'more', 'nav', 'parse', 'session', 'shell', 'solve', 'store', 'ui'].map((f) => `js/${f}.js`)];
+  ...['app', 'batch', 'calculator', 'dialogs', 'docx', 'files', 'icons', 'import', 'library', 'mascot', 'model', 'more', 'nav', 'parse', 'session', 'shell', 'solve', 'sort', 'store', 'ui'].map((f) => `js/${f}.js`)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('testora-') && k !== VERSION && k !== HEAVY).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => { if (e.data === 'update') self.skipWaiting(); });
