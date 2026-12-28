@@ -8,6 +8,8 @@ async function inflate(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+export const readZipText = async (buffer, name) => new TextDecoder().decode(await readZipEntry(buffer, name));
+
 export async function readZipEntry(buffer, name) {
   const v = new DataView(buffer);
   let end = buffer.byteLength - 22;
@@ -29,7 +31,7 @@ export async function readZipEntry(buffer, name) {
 }
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
-const unescapeXml = (s) => s.replace(/&(#x?[\da-f]+|\w+);/gi, (all, e) => {
+export const unescapeXml = (s) => s.replace(/&(#x?[\da-f]+|\w+);/gi, (all, e) => {
   if (e[0] !== '#') return ENTITIES[e] ?? all;
   return String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
 });
@@ -40,13 +42,14 @@ const isOn = (xml, tag) => {
 };
 const STYLES = ['highlight', 'b', 'color'];
 
-function readParagraph(xml) {
+function readParagraph(xml, addImage) {
   const runs = [];
   for (const [, run] of xml.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
     const props = run.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1] ?? '';
     let text = '';
-    for (const m of run.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(br|cr|tab)(?:\s[^>]*)?\/>/g)) {
-      text += m[2] ? (m[2] === 'tab' ? ' ' : '\n') : unescapeXml(m[1]);
+    for (const m of run.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(br|cr|tab)(?:\s[^>]*)?\/>|<a:blip\s[^>]*r:embed="([^"]+)"/g)) {
+      if (m[3]) text += addImage(m[3]);
+      else text += m[2] ? (m[2] === 'tab' ? ' ' : '\n') : unescapeXml(m[1]);
     }
     if (text) runs.push({ text, on: STYLES.filter((s) => isOn(props, s)) });
   }
@@ -70,7 +73,7 @@ function readParagraph(xml) {
 }
 
 // Выделение считается ответом, если почти в каждом вопросе выделена часть вариантов.
-function answerStyle(lines) {
+export function answerStyle(lines) {
   return STYLES.find((style) => {
     const marked = lines.map((l) => (l.on.includes(style) ? '\u0001' : '') + l.text).join('\n');
     if (!marked.includes('\u0001')) return false;
@@ -80,13 +83,42 @@ function answerStyle(lines) {
   }) ?? null;
 }
 
-export function xmlToText(source) {
+const PICTURE = /^(?:\[рис\. \d+\]\s*)+$/;
+// Картинка отдельной строкой относится к строке над ней, а если выше пусто, к строке под ней.
+function joinPictures(lines) {
+  const out = [];
+  let wait = '';
+  for (const l of lines) {
+    if (PICTURE.test(l.text)) {
+      const prev = out[out.length - 1];
+      if (prev?.text) prev.text += ' ' + l.text;
+      else wait = l.text;
+    } else if (l.text && wait) { out.push({ ...l, text: `${l.text} ${wait}` }); wait = ''; } else out.push(l);
+  }
+  return out;
+}
+
+// Общий выход для Word и PDF: выделенные варианты получают знак ✔.
+export function linesToText(lines) {
+  const style = answerStyle(lines);
+  return { text: lines.map((l) => (style && l.text && l.on.includes(style) ? `${AUTO_MARK} ${l.text}` : l.text)).join('\n').trim(), marked: Boolean(style) };
+}
+
+export function xmlToText(source, pictures = {}) {
+  const images = {};
+  const addImage = (rid) => {
+    if (!pictures[rid]) return '';
+    const n = Object.keys(images).length + 1;
+    images[n] = pictures[rid];
+    return ` [рис. ${n}]`;
+  };
   const xml = source.replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, '').replace(/<w:p(?:\s[^>]*)?\/>/g, '<w:p></w:p>');
   let lines = [];
   for (const m of xml.matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<\/w:tr>/g)) {
     if (m[1] === undefined) lines.push({ text: '', level: null, on: [] });
-    else lines.push(...readParagraph(m[1]));
+    else lines.push(...readParagraph(m[1], addImage));
   }
+  lines = joinPictures(lines);
   // В списках Word номера не хранятся в тексте, поэтому границы вопросов берём из уровней.
   const levels = new Set(lines.filter((l) => l.text).map((l) => l.level));
   const top = levels.has(null) && levels.size > 1 ? null : levels.has(0) && levels.has(1) ? 0 : undefined;
@@ -96,16 +128,21 @@ export function xmlToText(source) {
       return l.text && l.level === top && prev?.text && prev.level !== top ? [{ text: '', level: null, on: [] }, l] : [l];
     });
   }
-  const style = answerStyle(lines);
-  return {
-    text: lines.map((l) => (style && l.text && l.on.includes(style) ? `${AUTO_MARK} ${l.text}` : l.text)).join('\n').trim(),
-    marked: Boolean(style),
-    hasMedia: /<w:drawing|<w:pict|<m:oMath/.test(xml),
-  };
+  const drawings = xml.match(/<w:drawing|<w:pict/g)?.length ?? 0;
+  return { ...linesToText(lines), images, hasMedia: /<m:oMath/.test(xml) || drawings > Object.keys(images).length };
 }
 
 export async function docxToText(buffer) {
-  return xmlToText(new TextDecoder().decode(await readZipEntry(buffer, 'word/document.xml')));
+  const rels = await readZipText(buffer, 'word/_rels/document.xml.rels').catch(() => '');
+  const pictures = {};
+  for (const [tag] of rels.matchAll(/<Relationship\s[^>]*>/g)) {
+    const target = tag.match(/Target="([^"]+)"/)?.[1];
+    const type = target?.match(/\.(png|jpe?g|gif|webp)$/i)?.[1].toLowerCase();
+    if (type && !/TargetMode="External"/.test(tag)) pictures[tag.match(/\sId="([^"]+)"/)[1]] = { path: target.startsWith('/') ? target.slice(1) : `word/${target}`, type: type === 'jpg' ? 'jpeg' : type };
+  }
+  const result = xmlToText(await readZipText(buffer, 'word/document.xml'), pictures);
+  for (const [n, p] of Object.entries(result.images)) result.images[n] = new Blob([await readZipEntry(buffer, p.path)], { type: `image/${p.type}` });
+  return result;
 }
 
 export function decodeText(buffer) {

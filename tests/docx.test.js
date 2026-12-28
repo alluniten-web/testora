@@ -33,3 +33,10 @@ test('читает сжатый zip', async () => {
 test('txt в кодировке Windows-1251', () => {
   assert.equal(decodeText(Uint8Array.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]).buffer), 'Привет');
 });
+test('картинка Word попадает к своему вопросу', () => {
+  const img = '<w:p><w:r><w:drawing><a:blip r:embed="r1"/></w:drawing></w:r></w:p>';
+  const r = xmlToText(p('Что на рисунке?') + img + p('сердце') + p('почка'), { r1: 'X' });
+  assert.equal(r.text, 'Что на рисунке? [рис. 1]\nсердце\nпочка');
+  assert.deepEqual(r.images, { 1: 'X' });
+  assert.equal(r.hasMedia, false);
+});

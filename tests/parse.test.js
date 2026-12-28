@@ -67,3 +67,20 @@ test('дробное число в начале вопроса не считае
   assert.equal(q[0].text, '1.5 литра это сколько?');
   assert.deepEqual(q[0].options, ['1.5 кг', '2.5 кг']);
 });
+test('строка «Ответ:» главнее правила', () => {
+  const { questions: q } = parseText('1. Один?\nA) а\nB) б\nC) в\nОтвет: В\n2. Два?\nA) г\nB) д\nC) е\n\nОтвет: A, C\nПояснение: потому что\n\nТри?\nж\nз\nПравильный ответ: з', first);
+  assert.deepEqual(q.map((x) => x.correct), [[1], [0, 2], [1]]);
+  assert.equal(q[1].note, 'потому что');
+  assert.deepEqual(q.map((x) => x.options.length), [3, 3, 2]);
+});
+test('русские буквы, номера и слитная запись в «Ответ:»', () => {
+  const ans = (body) => parseText(body, first).questions[0].correct;
+  assert.deepEqual(ans('В?\nа) 1\nб) 2\nв) 3\nОтвет: б и в'), [1, 2]);
+  assert.deepEqual(ans('В?\nраз\nдва\nтри\nJavob: 3'), [2]);
+  assert.deepEqual(ans('В?\nA) x\nB) y\nC) z\nD) w\nAnswer: BD'), [1, 3]);
+  assert.deepEqual(ans('В?\nраз\nдва\nОтвет: что-то'), []);
+});
+test('распознанное фото: русские А, В, С вместо латинских', () => {
+  const { questions: q } = parseText('1. Орган?\nА) сердце\n\nВ) печень\n\nС) лёгкие\n\nD) почка\n\n2. Сколько?\nА) две\n\nВ) три', first);
+  assert.deepEqual(q.map((x) => x.options), [['сердце', 'печень', 'лёгкие', 'почка'], ['две', 'три']]);
+});

@@ -1,37 +1,40 @@
 import { state, load, onSaveError } from './store.js';
-import { h, icon, toast } from './ui.js';
+import { h, toast } from './ui.js';
 import { onRender, refresh } from './nav.js';
 import * as L from './library.js';
 import { importView } from './import.js';
 import { solve, result, stopTimer, onKey } from './solve.js';
-import { stats, settings, applyTheme } from './more.js';
+import { stats, settings, look } from './more.js';
+import { navigation, applyStyle, openSearch } from './shell.js';
 
-const ROUTES = {
-  '': [L.home, 'tests'], folder: [L.folder, 'tests'], test: [L.test, 'tests'], import: [importView, 'tests'],
-  solve: [solve, null], result: [result, 'tests'], review: [L.review, 'review'], stats: [stats, 'stats'], settings: [settings, 'settings'],
-};
-const TABS = [['', 'tests', 'Тесты'], ['review', 'review', 'Повторение'], ['stats', 'stats', 'Статистика'], ['settings', 'settings', 'Настройки']];
+const ROUTES = { '': L.home, library: L.library, folder: L.folder, test: L.test, list: L.list, review: L.review, import: importView, solve, result, stats, look, settings };
 const root = document.querySelector('#app');
 let lastHash = null;
 
 function render() {
-  const [, name = '', arg] = location.hash.split('/');
-  const [view, tab] = ROUTES[name] ?? ROUTES[''];
+  const [, raw = '', arg] = location.hash.split('/');
+  const name = ROUTES[raw] ? raw : '';
+  const moved = lastHash !== null && lastHash !== location.hash;
+  if (moved) L.resetPicking();
   stopTimer();
-  const main = h('main', { id: 'main', tabindex: '-1' }, !state.persistent && h('p.warn', 'Браузер не даёт сохранять данные. Открой Testora в обычном окне, не в приватном.'), view(arg && decodeURIComponent(arg)));
-  root.className = tab ? '' : 'bare';
-  root.replaceChildren(...[tab && h('nav.tabs', { 'aria-label': 'Главное меню' }, h('a.brand', { href: '#/' }, 'Testora'), TABS.map(([path, id, text]) => h('a', { href: `#/${path}`, 'aria-current': id === tab ? 'page' : null }, icon(id), h('span', text)))), main].filter(Boolean));
-  if (lastHash !== null && lastHash !== location.hash) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
+  const id = arg && decodeURIComponent(arg);
+  const main = h('main', { id: 'main', tabindex: '-1' }, !state.persistent && h('p.warn', 'Браузер не даёт сохранять данные. Открой Testora в обычном окне, не в приватном.'), ROUTES[name](id));
+  root.className = name === 'solve' ? 'bare' : '';
+  root.replaceChildren(...(name === 'solve' ? [] : navigation(name, id)), main);
+  if (moved) { scrollTo(0, 0); if (!main.contains(document.activeElement)) main.focus({ preventScroll: true }); }
   lastHash = location.hash;
 }
 
 onRender(render);
 onSaveError(() => toast('Не удалось сохранить. Освободи место на устройстве и сделай копию в настройках.'));
 addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); render(); });
-addEventListener('keydown', (e) => { if (location.hash === '#/solve') onKey(e); });
+addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && location.hash !== '#/solve') { e.preventDefault(); openSearch(); }
+  if (location.hash === '#/solve') onKey(e);
+});
 
-await load(() => { applyTheme(); if (!document.querySelector('dialog[open]') && !location.hash.startsWith('#/import')) refresh(); });
-applyTheme();
+await load(() => { applyStyle(); if (!document.querySelector('dialog[open]') && !location.hash.startsWith('#/import')) refresh(); });
+applyStyle();
 render();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

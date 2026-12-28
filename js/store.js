@@ -3,7 +3,7 @@ import { emptyData } from './model.js';
 
 export const state = {
   data: emptyData(),
-  settings: { theme: 'auto' },
+  settings: { theme: 'auto', accent: 'orange', size: 'normal', compact: false, name: '' },
   session: null,
   persistent: true,
 };
